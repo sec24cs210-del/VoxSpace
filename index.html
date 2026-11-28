@@ -52,7 +52,7 @@ td.n,th.n{text-align:right;white-space:nowrap}
 <main>
 <button class="theme" id="theme" aria-label="Toggle light or dark">Light / dark</button>
 <h1>VoxSpace</h1>
-<p class="sub">Speak site notes in Tamil, English or both. VoxSpace sorts them into editable records. Nothing reaches the quotation until you confirm it.</p>
+<p class="sub">Speak site notes in Tamil, English or both. VoxSpace sorts them into editable records. The quotation is spoken and managed separately in the Speak quotation section.</p>
 
 <section>
 <h2>Capture</h2>
@@ -114,13 +114,22 @@ function parse(text){
     var it=find(CATS,s);var cat=it?it[0]:"Uncategorized";var item=it?it[1]:"";
     var m=s.match(/(\d+(?:\.\d+)?)\s*(?:ft|feet|foot|அடி)?\s*(?:x|by|×|\*)\s*(\d+(?:\.\d+)?)/i);
     var w=m?parseFloat(m[1]):0,h=m?parseFloat(m[2]):0;
+    if(!m){
+      // Labelled sizes: "width 6 feet, height 2 feet" or "6 feet wide and 2 feet high".
+      // A label before the number is tried first so "width 6 feet height 2 feet" cannot mix the numbers up.
+      var lw=s.match(/\b(?:width|breadth)\s*(?:is|of|:|=)?\s*(\d+(?:\.\d+)?)/i)||s.match(/(\d+(?:\.\d+)?)\s*(?:ft|feet|foot|அடி)?\s*(?:wide|width|broad)\b/i);
+      var lh=s.match(/\bheight\s*(?:is|of|:|=)?\s*(\d+(?:\.\d+)?)/i)||s.match(/(\d+(?:\.\d+)?)\s*(?:ft|feet|foot|அடி)?\s*(?:high|tall|height)\b/i);
+      if(lw)w=parseFloat(lw[1]);
+      if(lh)h=parseFloat(lh[1]);
+      if(lw&&lh)m=[];
+    }
     var unit=/\b(ft|feet|foot)\b|அடி/i.test(s)?"ft":(/\bmm\b/i.test(s)?"mm":"");
     var q=s.match(/(\d+)\s*(?:nos|pcs|pieces|points?|numbers?)?\s*(?:light|fan|switch|socket)?\s*points?/i);
     var qty=1;
     if(cat==="Electrical"){var qm=s.match(/(\d+)\s*(?:light|fan|switch|socket|point)/i);qty=qm?parseInt(qm[1]):(q?parseInt(q[1]):1)}
     if(cat==="Uncategorized")notes.push("Work item unclear. Pick a category.");
     if(cat!=="Electrical"){
-      if(!m)notes.push("No size heard. Add width and height.");
+      if(!m)notes.push(w||h?"No size heard for "+(w?"height":"width")+". Add it.":"No size heard. Add width and height.");
       else{
         if(!unit)notes.push("Unit not heard. Confirm feet or mm.");
         if(w>30||h>30)notes.push("Size looks unusually large ("+w+" x "+h+"). Check for a misheard number.");
@@ -199,7 +208,15 @@ $("generateQuote").onclick=function(){if(!quoteRecords.length){$("quoteMicNote")
 $("quote").addEventListener("change",function(e){var el=e.target;if(!el.dataset.qk)return;var row=el.closest("tr"),r=quoteRecords.find(function(x){return x.id==row.dataset.qid});if(!r)return;r[el.dataset.qk]=el.dataset.qk==="item"?el.value:(el.value.trim()===""?"":Number(el.value));quoteGenerated=false;renderQuote();});
 $("quote").addEventListener("click",function(e){var b=e.target.closest("button[data-qdel]");if(!b)return;var id=b.closest("tr").dataset.qid;quoteRecords=quoteRecords.filter(function(r){return r.id!=id});quoteGenerated=false;renderQuote();});
 
-function add(text){if(!text.trim())return;recs=recs.concat(parse(text));render()}
+function norm(s){return s.toLowerCase().replace(/\s+/g," ").trim()}
+function add(text){
+  if(!text.trim())return;
+  // Skip sentences that already have a record; only add the extras (counts, not just presence).
+  var seen={};
+  recs.forEach(function(r){var k=norm(r.said);seen[k]=(seen[k]||0)+1});
+  var fresh=parse(text).filter(function(r){var k=norm(r.said);if(seen[k]>0){seen[k]--;return false}return true});
+  if(fresh.length){recs=recs.concat(fresh);render()}
+}
 // Keep the original note visible after organizing so users can verify or reuse it.
 $("go").onclick=function(){add($("say").value)};
 $("clear").onclick=function(){recs=[];edits=0;render()};
